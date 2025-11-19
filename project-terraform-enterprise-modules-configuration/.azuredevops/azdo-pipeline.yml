@@ -1,0 +1,69 @@
+name: $(SourceBranchName)-$(Date:yyyyMMdd)-$(Rev:rrr)
+
+parameters:
+  - name: manual_drift_test
+    type: boolean
+    displayName: 'Run a drift test? This will run a terraform plan and fail if there are any changes.'
+    default: false
+  - name: tf_log_level
+    type: string
+    default: DEFAULT
+    values:
+      - DEFAULT
+      - TRACE
+      - DEBUG
+      - INFO
+      - WARN
+      - ERROR
+
+trigger:
+  branches:
+    include:
+      - main
+
+schedules:
+  - cron: '0 6 * * 6' # Runs every saturday
+    displayName: 'Weekly Drift Detection'
+    branches:
+      include:
+        - main
+    always: true
+
+resources:
+  repositories:
+    - repository: modules
+      type: git
+      name: 'Terraform Enterprise Modules/azdo-yaml-templates'
+      ref: 'refs/heads/main'
+
+variables:
+  - group: azdo                  # needed for terraform-azuredevops-service-connection-git
+  - group: azure_sp              # needed for terraform-azuredevops-service-connection-azurerm (Synergech only)   
+  - group: syn-azdo-runners
+  - group: syn-devops-ssh-key
+  - group: project-terraform-enterprise-modules-configuration_backend_azure_rm
+ 
+extends:
+  template: terraform/azuredevops/stages.deploy.yml@modules
+  parameters:
+    workload: project-terraform-enterprise-modules-configuration
+    environments: 
+    - stage: Prod
+      environment: prod
+      ado_environment: project-terraform-enterprise-modules-configuration-prod
+      azure_service_connection: $(azure_service_connection) 
+      backend_azure_rm_key: $(tfstate_file) # Set in build variable
+      tfvars: $(tfvars) # Set in build variable
+      pool: $(syn-primary-prod)
+      backend_service_arm: $(tfstate_connection_string)  # Set in build variable
+      backend_azure_rm_resource_group_name: $(tfstate_resource_group_name)  # Set in build variable
+      backend_azure_rm_storage_account_name: $(tfstate_storage_account_name)  # Set in build variable
+      backend_azure_rm_container_name: $(tfstate_container_name)  # Set in build variable
+      command_option_args: 
+      step_plan_command_option_args: '-var "azuread_provider_tenant_id=$(azure_sp_tenant_id)" -var "azuread_provider_client_id=$(azure_sp_client_id)" -var "azuread_provider_client_secret=$(azure_sp_client_secret)" -var azuredevops_org_service_url="$(System.CollectionUri)" -var azuredevops_personal_access_token="$(personal_access_token)" -var "admin_state_resource_group_name=rg-infra-tfstate-ci-p" -var "admin_state_storage_account=stainfratfstatecip" -var "admin_state_container_name=syn-products-hub-iac" -var "admin_state_state_key=$(admin_state_state_key)"'
+    check_tfc_business_application_id: "true"
+    do_checkov: "true"
+    manual_drift_test: ${{ parameters.manual_drift_test }}
+    working_directory: terraform
+    tf_destroy_mode: false
+    tf_log_level: ${{ parameters.tf_log_level }}
